@@ -218,23 +218,38 @@ def explain_plan(llm: LLM, lines: list[PlanLine]) -> PlanNarrative:
     return PlanNarrative(summary=summary.strip(), reasons=reasons, warnings=warnings)
 
 
-def to_markdown(lines: list[PlanLine], summary: str = "", reasons: dict[str, str] | None = None) -> str:
+MINUS = "−"  # 감소 표시 (앱 화면과 같은 기호)
+
+
+def _signed(value: float, plus: bool = False) -> str:
+    if value < 0:
+        return f"{MINUS}{abs(value):,.0f}"
+    return f"{'+' if plus else ''}{value:,.0f}"
+
+
+def to_markdown(lines: list[PlanLine], summary: str = "", reasons: dict[str, str] | None = None,
+                as_of: str | None = None) -> str:
     reasons = reasons or {}
     df = plan_table(lines).drop(columns=["근거 ID"])
     num_cols = [c for c in df.columns if c not in ("부서", "항목", "상태")]
     header = "| " + " | ".join(df.columns) + " |\n|" + "---|" * len(df.columns)
     body = "\n".join(
-        "| " + " | ".join(f"{r[c]:,.0f}" if c in num_cols else str(r[c]) for c in df.columns) + " |"
+        "| " + " | ".join(_signed(r[c]) if c in num_cols else str(r[c]) for c in df.columns) + " |"
         for _, r in df.iterrows())
     total = sum(l.proposed for l in lines)
-    out = [f"# {TARGET} 예산안 초안", "",
-           f"제안액 = 3개 반기 사용액(집행 + 승인 미지급) 가중 평균(20/30/50%) × {BUFFER} → 10만원 단위 올림. "
-           f"숫자는 코드가 계산했고, 사유는 AI가 기록을 근거로 작성했습니다.", ""]
+    latest = lines[-1].history[-1]["반기"] if lines else ""
+    intro = (f"제안액 = 3개 반기 사용액(집행 + 승인 미지급) 가중 평균(20/30/50%) × {BUFFER} → 10만원 단위 올림. "
+             "숫자는 코드가 원장에서 계산했습니다.")
+    if summary or reasons:
+        intro += " 요약과 사유는 AI가 기록을 근거로 작성했습니다."
+    if as_of:
+        intro += f" {latest} 실적은 {as_of} 기준입니다 (반기 마감 전)."
+    out = [f"# {TARGET} 예산안 초안", "", intro, ""]
     if summary:
         out += ["## 요약", summary, ""]
-    out += ["## 항목별 제안", header, body, "", f"**제안 합계: {total:,.0f}원**", "", "## 항목별 근거"]
+    out += ["## 항목별 제안", "(단위: 원)", "", header, body, "", f"**제안 합계: {total:,.0f}원**", "", "## 항목별 근거"]
     for l in lines:
-        out += [f"### {l.key} — {l.proposed:,.0f}원 ({l.change:+,.0f}원, {l.status})"]
+        out += [f"### {l.key} — {l.proposed:,.0f}원 ({_signed(l.change, plus=True)}원, {l.status})"]
         if l.key in reasons:
             out.append(f"- 사유: {reasons[l.key]}")
         out += [f"- 메모: {n}" for n in l.notes]

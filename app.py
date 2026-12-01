@@ -514,7 +514,8 @@ else:
             body.append(caption("근거 ID: " + ", ".join(l.evidence_ids)))
             show(*body)
 
-    md = to_markdown(lines, narrative.summary if narrative else "", narrative.reasons if narrative else None)
+    md = to_markdown(lines, narrative.summary if narrative else "", narrative.reasons if narrative else None,
+                     as_of=f"{as_of:%Y-%m-%d}")
     with st.container(horizontal=True):
         st.download_button("Markdown 내려받기", md, file_name=f"budget_{TARGET}.md", mime="text/markdown")
         st.download_button("CSV 내려받기", plan_df.to_csv(index=False).encode("utf-8-sig"),

@@ -60,6 +60,45 @@ def test_table_and_markdown_export(ledger):
     assert "BUD-2026-H2-010" in md
 
 
+def test_lines_match_raw_sheet_cells(ledger):
+    """로더를 거치지 않고 엑셀 원본 셀로 다시 계산한 값과 10줄 모두 같아야 한다."""
+    import math
+    import openpyxl
+    from tests.conftest import DATA
+
+    rows = list(openpyxl.load_workbook(DATA, data_only=True)["예산"].iter_rows(values_only=True))
+    head = next(i for i, r in enumerate(rows) if r and r[0] == "예산 ID")
+    raw = {}
+    for r in rows[head + 1:]:
+        if r and isinstance(r[0], str) and r[0].startswith("BUD-"):
+            d = dict(zip(rows[head], r))
+            used = float(d["집행액"] or 0) + float(d["승인된 미지급액"] or 0)
+            raw.setdefault((d["사용 부서"], d["지출 항목"]), []).append((d["반기"], float(d["편성액"]), used))
+    lines = plan_lines(ledger)
+    assert len(lines) == len(raw) == 10
+    for l in lines:
+        hs = sorted(raw[(l.department, l.category)])
+        weighted = 0.2 * hs[0][2] + 0.3 * hs[1][2] + 0.5 * hs[2][2]
+        proposed = math.ceil(round(weighted * 1.1, 2) / 100_000) * 100_000
+        assert [h["사용"] for h in l.history] == [u for _, _, u in hs]
+        assert l.history[-1]["편성"] == hs[-1][1]
+        assert l.proposed == proposed and l.change == proposed - hs[-1][1]
+    assert sum(l.proposed for l in lines) == 15_600_000
+
+
+def test_markdown_without_ai_reasons_does_not_claim_ai(ledger):
+    lines = plan_lines(ledger)
+    assert "AI" not in to_markdown(lines)
+    assert "AI가 기록을 근거로" in to_markdown(lines, summary="요약", reasons={lines[0].key: "사유"})
+
+
+def test_markdown_states_unit_as_of_and_minus_sign(ledger):
+    md = to_markdown(plan_lines(ledger), as_of="2026-11-26")
+    assert "단위: 원" in md
+    assert "2026-11-26 기준" in md
+    assert "−800,000" in md and "| -" not in md and "(-" not in md
+
+
 def test_ai_explains_changes_and_amounts_are_checked(ledger):
     lines = plan_lines(ledger, departments={"운영·기획부"})
     key = _line(lines, "운영·기획부", "외부 전문가비").key
