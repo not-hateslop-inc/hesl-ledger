@@ -6,3 +6,4 @@ venv/
 .env
 .claude/settings.local.json
 .streamlit/secrets.toml
+.claude/hooks/.tdd_state.json

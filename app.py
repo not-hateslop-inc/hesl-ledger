@@ -9,6 +9,8 @@ import streamlit as st
 
 from hesl.agent import Agent
 from hesl.ai_fix import draft_supplement_request, suggest_category
+from hesl.budget_plan import (CONFIRMED_LINE, REVIEW_LINE, TARGET, explain_plan, plan_lines, plan_table,
+                              to_markdown)
 from hesl.evidence import CONFIRMED, NEEDS_REVIEW, SUSPECT_BUDGET, category_evidence
 from hesl.finance import budget_status, fund_status, reconcile
 from hesl.llm import LLM, LLMError
@@ -79,7 +81,7 @@ with st.sidebar:
 view = filter_ledger(full, user)
 has_all = depts is ALL
 
-tab_fund, tab_check, tab_ask, tab_plan = st.tabs(["💰 자금 현황", "🔍 정합성 점검", "💬 질문하기", "📝 2027-H1 예산안"])
+tab_fund, tab_check, tab_ask, tab_plan = st.tabs(["💰 자금 현황", "🔍 정합성 점검", "💬 질문하기", f"📝 {TARGET} 예산안"])
 
 # ---------- 자금 현황 ----------
 with tab_fund:
@@ -234,4 +236,53 @@ with tab_ask:
         st.rerun()
 
 with tab_plan:
-    st.info("2027-H1 예산안 초안 — 구현 예정")
+    lines = plan_lines(full, corrections=state.corrections, departments=depts)
+    st.caption(
+        f"제안액 = 3개 반기 사용액(집행 + 승인 미지급) 가중 평균(20/30/50%) × 1.1 → 10만원 단위 올림. "
+        f"숫자는 코드가 계산하고 AI는 증감 사유만 씁니다. 2026-H2 실적은 {full.summary.loc[CURRENT_HALF, '기준일']:%Y-%m-%d} 기준입니다.")
+    review = [l for l in lines if l.status == REVIEW_LINE]
+    c = st.columns(3)
+    c[0].metric(f"{TARGET} 제안 합계", won(sum(l.proposed for l in lines)))
+    c[1].metric(f"{CURRENT_HALF} 편성 합계", won(sum(l.history[-1]["편성"] for l in lines)))
+    c[2].metric("확인 필요 항목", f"{len(review)}개", won(sum(l.uncertain for l in lines)) if review else None,
+                delta_color="off")
+    if review:
+        st.warning("분류 불일치가 해결되지 않은 기록이 있는 항목은 '확인 필요'로 표시됩니다. "
+                   "🔍 정합성 점검에서 정정을 수락하면 '확정'으로 바뀝니다.")
+    table = plan_table(lines)
+    st.dataframe(table, hide_index=True, width="stretch", column_config={
+        col: st.column_config.NumberColumn(format="%d원") for col in table.columns
+        if col.endswith(("사용", "편성", "제안")) or col in ("가중 평균", "증감", "확인 필요 금액")})
+
+    plan_key = (user, tuple(sorted(state.corrections.items())))  # 사용자·정정 상태가 바뀌면 다시 작성
+    narrative = state.setdefault("plan_narratives", {}).get(plan_key)
+    if has_all and st.button("🤖 AI 증감 사유 작성", type="primary") and (m := get_llm()):
+        with st.spinner("기록을 근거로 증감 사유를 쓰는 중..."):
+            try:
+                narrative = state.plan_narratives[plan_key] = explain_plan(m, lines)
+            except LLMError as e:
+                st.error(f"작성 실패: {e}")
+    if narrative:
+        st.info(narrative.summary)
+        if narrative.warnings:
+            st.warning("표에 없는 금액이 설명에 있습니다: " + ", ".join(narrative.warnings))
+        else:
+            st.caption("✅ 설명 속 금액이 모두 계산 결과와 일치")
+
+    for l in lines:
+        icon = "✅" if l.status == CONFIRMED_LINE else "❓"
+        with st.expander(f"{icon} {l.key} — {won(l.proposed)} ({l.change:+,.0f}원)"):
+            if narrative and l.key in narrative.reasons:
+                st.markdown(f"**사유**: {narrative.reasons[l.key]}")
+            for n in l.notes:
+                st.markdown(f"- {n}")
+            for half, items in l.spend.items():
+                if items:
+                    st.caption(f"{half} 주요 지출: " + ", ".join(f"{rid} {txt} {won(a)}" for rid, txt, a in items[:3]))
+            st.caption("근거 ID: " + ", ".join(l.evidence_ids))
+
+    md = to_markdown(lines, narrative.summary if narrative else "", narrative.reasons if narrative else None)
+    d1, d2 = st.columns(2)
+    d1.download_button("⬇️ Markdown", md, file_name=f"budget_{TARGET}.md", mime="text/markdown")
+    d2.download_button("⬇️ CSV", table.to_csv(index=False).encode("utf-8-sig"),
+                       file_name=f"budget_{TARGET}.csv", mime="text/csv")
