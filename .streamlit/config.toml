@@ -1,0 +1,25 @@
+[theme]
+base = "light"
+primaryColor = "#1A1A1A"
+backgroundColor = "#F5F5F4"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#1A1A1A"
+borderColor = "#DCDCD8"
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+baseFontSize = 14
+baseRadius = "12px"
+buttonRadius = "full"
+showSidebarBorder = true
+greenColor = "#1E7A55"
+greenTextColor = "#1A6648"
+greenBackgroundColor = "#E3F2EA"
+orangeTextColor = "#8A5A00"
+orangeBackgroundColor = "#FFF4E0"
+blueTextColor = "#3346A8"
+blueBackgroundColor = "#EEF1FE"
+redTextColor = "#B3261E"
+redBackgroundColor = "#FDECEA"
+linkColor = "#1E7A55"
+
+[client]
+toolbarMode = "minimal"
